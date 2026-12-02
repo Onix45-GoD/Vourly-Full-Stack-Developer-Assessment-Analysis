@@ -10,10 +10,10 @@
 | 3 | Project initialisation and Git workflow | Done, approved |
 | 3.1 | Environment stability review | Done |
 | 4 | Delivery rules engine and unit tests | Done, approved |
-| 5 | Customer input validation and unit tests | Done, awaiting approval |
+| 5 | Customer input validation and unit tests | Done, approved |
+| 6 | Customer-facing interface and live delivery preview | Done, awaiting approval |
 | Later | Database migration, staff user, integration tests | Not started |
-| Later | Server Action and form | Not started |
-| Later | Mobile and accessibility pass | Not started |
+| Later (Stage 10) | Server Action and request submission | Not started |
 | Later | Final documentation and pull request | Not started |
 
 ## Environment
@@ -96,6 +96,48 @@ Twelve deliberate faults were introduced one at a time, and the files were resto
 | Strict parsing turned off | Not caught: the character allow-list already refuses surrounding text |
 
 The last two are overlapping layers, kept on purpose. Each is unreachable by a test while the other is in place.
+
+## Stage 6 verification (Node 24.23.0)
+
+| Command | Result |
+|---|---|
+| `npm test` | Passed: 10 files, 471 tests |
+| `npm run lint` | Passed, no findings |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed: `/` prerendered as static |
+| `git diff --check` | No whitespace errors |
+
+New tests: preview helper 36, component rendering 29. The preview tests were written first and failed until the helper existed.
+
+Client bundle: the 10 client JavaScript files (571 KB before compression) were searched for four strings that occur throughout `libphonenumber-js`. None was found. The same search did find the app's own preview text, which shows the search works.
+
+### Browser check
+
+Run in headless Chrome 158 against the production build (`next start`), using a throwaway script that is not in the repository.
+
+| Width | Horizontal overflow | Layout |
+|---|---|---|
+| 320px | None | Stacked: fields, estimate, send |
+| 375px | None | Stacked: fields, estimate, send |
+| 768px | None | Stacked: fields, estimate, send |
+| 1024px | None | Two columns: fields and send, estimate |
+| 1440px | None | Two columns: fields and send, estimate |
+
+At every width no element extended past the viewport, no control was shorter than 44px, and the browser console showed no errors or warnings.
+
+39 interaction checks passed, covering: Zone 1 and Zone 2 eligible and below-minimum, custom quote, unsupported ZIP, empty fields, invalid quantity, invalid ZIP format, switching bale type, changing quantity, changing ZIP, `tel:` links, pasted input, field errors, keyboard order, arrow keys in the radio group, the disabled submit button, and Enter not submitting.
+
+Contrast was calculated for 18 colour pairs. All text pairs are 4.5:1 or higher and the input border and focus ring are 3:1 or higher.
+
+Problems the browser check found, all fixed before the final run:
+
+- The header wordmark wrapped onto two lines at 320px.
+- The estimate appeared after the send button on a phone.
+- Pasted text was cut by `maxLength` before it was cleaned, so " 32696" lost a digit and "1.5" bales became 15.
+- A focused radio button showed two focus rings.
+- The disabled button label (4.09:1) and the placeholder text were below 4.5:1.
+
+Not tested: real phones and tablets, Safari and Firefox, and screen readers.
 
 ## History of failures
 

@@ -2,7 +2,7 @@
 
 A small Next.js app where a customer requests hay delivery and sees their delivery fee, or why their order does not qualify yet. Requests are saved in Supabase.
 
-> Status: project initialised. The form, delivery rules and database migration are not implemented yet. See [docs/progress.md](docs/progress.md).
+> Status: the delivery rules, input validation and the customer page with its live delivery estimate are built. Saving requests to Supabase is not implemented yet, so the send button is disabled. See [docs/progress.md](docs/progress.md).
 
 ## Requirements
 

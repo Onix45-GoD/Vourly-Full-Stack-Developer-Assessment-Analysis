@@ -1,28 +1,65 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/*
+ * Colours and type follow the look of farmersdirecthay.com: a dark brown
+ * header, cream and gold accents, forest green actions, serif headings.
+ * Only colour values and system fonts are used; no site assets are copied.
+ */
+@theme {
+  --color-page: #faf8f5;
+  --color-surface: #ffffff;
+  --color-ink: #2d2417;
+  --color-muted: #6a5a3a;
+  --color-bark: #2d2417;
+  --color-bark-deep: #1a1510;
+  --color-cream: #e8dcc8;
+  --color-cream-soft: #f3ecdf;
+  --color-gold: #c9a96e;
+  --color-gold-deep: #7a5f2c;
+  --color-forest: #3a5a28;
+  --color-forest-deep: #2e4a1f;
+  --color-forest-soft: #eef3ea;
+  --color-line: #d9cfbd;
+  /* Input outlines need 3:1 contrast against white, so they are darker than --color-line. */
+  --color-field-border: #8a7c62;
+  --color-danger: #a82626;
+  --color-danger-soft: #fbeeee;
+  --color-notice-soft: #fbf3e0;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  /* System fonts: no font download at build time or in the browser. */
+  /* System fonts: nothing is downloaded at build time or in the browser. */
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial,
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu,
     sans-serif;
+  --font-heading: Georgia, "Times New Roman", serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: light;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
+  background: var(--color-page);
+  color: var(--color-ink);
   font-family: var(--font-sans);
+}
+
+/* One visible keyboard focus style for every interactive element. */
+:focus-visible {
+  outline: 3px solid var(--color-forest);
+  outline-offset: 2px;
+}
+
+.on-dark :focus-visible {
+  outline-color: var(--color-cream);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
