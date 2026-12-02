@@ -19,6 +19,7 @@ A small Next.js (App Router) + TypeScript app. A customer requests hay delivery 
 - `lib/validation/` - server-side input validation
 - `lib/supabase/` - server-only Supabase client
 - `supabase/migrations/` - table, trigger, grants and RLS policies
+- `supabase/tests/` - SQL smoke test, run by hand in the Supabase SQL Editor
 - `docs/` - requirements, decision log, progress
 
 ## Rules

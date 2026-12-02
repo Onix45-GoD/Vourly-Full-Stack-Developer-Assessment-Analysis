@@ -128,3 +128,34 @@ Decisions are listed in the order they were made. Each was proposed by Claude Co
 | U13 | No bale-size descriptions, hours, email address, policies or other details were added. The business name is written as given for this stage, "Farmers Direct Hay & Feed LLC"; the website's footer spells it "Farmers Direct Hay and Feed LLC". | Nothing is invented. The spelling difference is noted for the reviewer. |
 | U14 | Phone links dial `tel:+13525281255`, the number that is displayed. | The website's own `tel:` links point to a different number, (352) 558-9768, than the one it displays. The brief specifies (352) 528-1255. |
 | U15 | Component tests render to an HTML string with `react-dom/server`. jsdom, Testing Library and Playwright were not installed. | The server renderer is already a dependency. Typing and clicking were checked in headless Chrome with a throwaway script that is not part of the repository. |
+
+## Stage 7: database schema and delivery calculation trigger
+
+| # | Decision | Reason |
+|---|---|---|
+| S1 | One migration, `supabase/migrations/20261202140000_create_delivery_requests.sql`, creates one table, `public.delivery_requests`. No other tables, extensions, helper functions or ORM. | The brief needs one table. The five ZIP distances are hardcoded in a `CASE`, as the brief asks. |
+| S2 | Columns: `id uuid`, `created_at timestamptz`, five customer columns (`customer_name`, `phone`, `zip_code`, `bale_type` as `text`; `bale_count` as `integer`) and six derived columns (`outcome`, `zone` as `text`; `distance_miles numeric(4,1)`; `delivery_fee_cents`, `minimum_bales`, `additional_bales` as `integer`). | The names and values match the Stage 4 TypeScript types one-to-one. Money is whole cents, never a floating-point type. `text` with `CHECK` constraints is used instead of enum types so a later change is an ordinary migration. |
+| S3 | Customer-input `CHECK` constraints repeat the Stage 5 rules: name 1 to 100 characters by `char_length()`, no leading or trailing whitespace, no control characters; phone `^[+]1[2-9][0-9]{2}[2-9][0-9]{6}$`; ZIP `^[0-9]{5}$`; bale type one of two values; bale count above zero. | A caller can reach the database without the application. The phone pattern checks shape only; it does not replace the `libphonenumber-js` country check. |
+| S4 | The whitespace check lists the characters JavaScript's `trim()` removes as explicit `\uXXXX` escapes, not `\s`. | PostgreSQL's `\s` is locale-dependent outside ASCII. Under a C locale it would miss a no-break space, so the database and the application would disagree. |
+| S5 | A `BEFORE INSERT` row trigger, `populate_delivery_request_derived_fields()`, assigns `id`, `created_at` and all six derived columns on every insert, overwriting whatever was supplied, including explicit `NULL`s. | This is the security boundary: no caller can fabricate an outcome, fee, zone, minimum, distance, id or timestamp. |
+| S6 | The trigger function is `SECURITY INVOKER` with `search_path = ''`, reads no tables and schema-qualifies the built-in functions it calls. `EXECUTE` is revoked from `PUBLIC`, `anon` and `authenticated`. | It needs no elevated rights. An empty search path stops name resolution through a caller-controlled schema. No `SECURITY DEFINER` was needed. |
+| S7 | Three constraints tie the derived columns to the input: distance is fixed by ZIP, zone and fee and minimum are fixed by distance and bale type, outcome and additional bales are fixed by zone and bale count. | Together they allow exactly one set of derived values for any input, so an inconsistent row cannot be stored even if the trigger is disabled or bypassed. |
+| S8 | Every comparison in those constraints that could meet a `NULL` uses `IS [NOT] NULL`, `IS NOT DISTINCT FROM` or `COALESCE(..., false)`. | A `CHECK` passes when its expression is `NULL`. Without this, a row claiming `eligible` with every derived column `NULL` would be accepted. |
+| S9 | The delivery rules now exist in three places in one SQL file (trigger, distance constraint, zone constraint) and once in TypeScript. | PostgreSQL has no way to share a constant between a trigger and a `CHECK` without a helper function, which would be exposed as an API endpoint. If the copies disagree, inserts fail loudly instead of storing wrong data. |
+| S10 | RLS is enabled with no policies, and all table privileges are revoked from `PUBLIC`, `anon` and `authenticated`. No access is granted in this migration. | Fail closed. Supabase projects may grant privileges on new tables automatically, and policies do not remove grants. |
+| S11 | `service_role` is left with whatever the project grants it by default. It is not used by the application. | Only the three roles above were to be revoked. `service_role` bypasses RLS by design; it is the project's administrative key. This is noted for review. |
+| S12 | The migration is wrapped in `begin; ... commit;` and is deliberately not idempotent. | It applies atomically when pasted into the SQL Editor or run with psql. A second run fails with "relation already exists" and changes nothing, which is safer than silently continuing over an existing table. |
+| S13 | `supabase/tests/delivery_requests_smoke_test.sql` is a plain-SQL test with no pgTAP. It runs in one transaction that is rolled back, uses synthetic data, and fails with an error naming the check. | It can be pasted into the Supabase SQL Editor. Expected values are literals from the brief. |
+| S14 | The smoke test disables the trigger inside its transaction to test the constraints on their own, then re-enables it. | Otherwise the trigger would correct every forged row before a constraint saw it, and the constraints would be untested. |
+| S15 | The migration and smoke test were executed locally on PGlite (PostgreSQL 19 compiled to WebAssembly) from a temporary folder. PGlite was not added to the project. | No PostgreSQL, Docker or Supabase CLI is installed, and static review alone cannot prove SQL behaviour. Adding PGlite as a dev dependency would make these checks reproducible; that needs approval. |
+
+### Stage 6 QA follow-ups
+
+Recorded for a later stage. Stage 6 was not reopened.
+
+| # | Follow-up |
+|---|---|
+| Q1 | The ZIP field silently transforms pasted content: it keeps the first five digits and drops everything else, so invalid input can become a different, valid-looking ZIP without the customer noticing. |
+| Q2 | The bale-count field refuses invalid edits without saying why. It needs clearer feedback. |
+| Q3 | Browser interaction tests exist only as a throwaway script. They should become reproducible tests in the repository. |
+| Q4 | Testing on real devices and in Safari and Firefox is still outstanding, as is screen-reader testing. |

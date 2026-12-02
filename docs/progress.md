@@ -11,8 +11,10 @@
 | 3.1 | Environment stability review | Done |
 | 4 | Delivery rules engine and unit tests | Done, approved |
 | 5 | Customer input validation and unit tests | Done, approved |
-| 6 | Customer-facing interface and live delivery preview | Done, awaiting approval |
-| Later | Database migration, staff user, integration tests | Not started |
+| 6 | Customer-facing interface and live delivery preview | Done, approved |
+| 7 | Database schema and delivery calculation trigger | Done, awaiting approval. Not yet applied to Supabase |
+| 8 | RLS policies and grants | Not started |
+| 9 | Supabase project setup and live database verification | Not started |
 | Later (Stage 10) | Server Action and request submission | Not started |
 | Later | Final documentation and pull request | Not started |
 
@@ -138,6 +140,42 @@ Problems the browser check found, all fixed before the final run:
 - The disabled button label (4.09:1) and the placeholder text were below 4.5:1.
 
 Not tested: real phones and tablets, Safari and Firefox, and screen readers.
+
+## Stage 7 verification (Node 24.23.0)
+
+### What has and has not been executed
+
+| Target | Status |
+|---|---|
+| The Supabase project | **Not executed.** No Supabase project exists yet. The migration has not been applied and the smoke test has not been run there. This is left for Stage 9. |
+| A local PostgreSQL, Docker or Supabase CLI | Not available on the development machine. |
+| PGlite 0.6.1 (PostgreSQL 19.0 compiled to WebAssembly, UTF-8, C locale) | **Executed**, from a temporary folder outside the repository, with roles and default grants set up to imitate a Supabase project. |
+
+PGlite is real PostgreSQL, but it is not Supabase: the PostgreSQL version, locale, role setup and Data API are different. The results below show the SQL is correct PostgreSQL. They do not show how it behaves through the Supabase Data API.
+
+### Results on PGlite
+
+| Check | Result |
+|---|---|
+| Migration applies | Passed |
+| Smoke test | Passed: no failed check, 0 rows left behind |
+| Second application of the migration | Fails with "relation already exists" and changes nothing, as intended |
+| Trigger fires for a role with no `EXECUTE` on the trigger function | Confirmed |
+| Direct call of the trigger function | Refused for every role |
+| SQL trigger compared with `evaluateDelivery()` | 396 inputs (11 ZIPs, 2 bale types, 18 quantities), 0 mismatches |
+| Preview of Stage 8: column-level insert grant | The five input columns insert; naming `outcome`, `delivery_fee_cents`, `id` or `created_at` is refused; `INSERT ... RETURNING` is refused without `SELECT` |
+
+22 deliberate faults were introduced into the migration one at a time, each on a fresh database. The smoke test failed for all 22: both zone boundaries (in the trigger alone and in the trigger and constraints together), a wrong fee, a wrong minimum, a wrong ZIP distance, id and timestamp not regenerated, a derived column left unreset, the trigger missing, two `NULL`-handling faults, five loosened input constraints, RLS not enabled, table privileges not revoked and function `EXECUTE` not revoked.
+
+### Application regression checks
+
+| Command | Result |
+|---|---|
+| `npm test` | Passed: 10 files, 471 tests |
+| `npm run lint` | Passed, no findings |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `git diff --check` | No whitespace errors |
 
 ## History of failures
 
