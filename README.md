@@ -6,7 +6,7 @@ A small Next.js app where a customer requests hay delivery and sees their delive
 
 ## Requirements
 
-- Node.js 20.9 or later
+- Node.js 24 (LTS). With nvm: `nvm install 24`, then `nvm use 24`
 - npm
 - A free Supabase project (needed once the database stage is complete)
 

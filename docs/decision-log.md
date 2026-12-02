@@ -66,3 +66,15 @@ Decisions are listed in the order they were made. Each was proposed by Claude Co
 | I5 | `@supabase/supabase-js` is not installed yet. | It is added with the database stage, when it is first used. |
 | I6 | The default template images in `public/` were not copied. | They are unused. |
 | I7 | System font stack instead of the scaffold's `next/font/google` Geist fonts. | The first `npm run build` failed because the fonts could not be downloaded from Google. A build should not depend on a network request. |
+
+## Stage 3.1: environment stability review
+
+| # | Decision | Reason |
+|---|---|---|
+| E1 | Standardise on Node.js 24 LTS: `.nvmrc` contains `24` and `engines.node` is `24.x`. | The project was initialised on Node 25.9.0, which reached end-of-life on 1 June 2026 and was never an LTS line. Node 24 is LTS until April 2028 and satisfies Next.js 16 (20.9 or later) and Vitest 4. A range such as `>=22` was rejected because it also permits non-LTS versions. |
+| E2 | Stay on ESLint 9.39.5 despite npm's "no longer supported" warning. | ESLint 9 reached end-of-life on 6 August 2026, but three plugins bundled by `eslint-config-next` 16.4.6 (`eslint-plugin-import`, `eslint-plugin-jsx-a11y`, `eslint-plugin-react`) declare support only up to ESLint 9. Forcing ESLint 10 would mean overriding peer dependencies. ESLint is a development tool and is not part of the running app. |
+| E3 | Keep `cacheComponents` and `partialPrefetching` enabled in `next.config.ts`. | They are the scaffold defaults, and the bundled Next.js docs say both will be enabled everywhere in the next major release. A trial build without them produced the same static output, so they change nothing observable here. |
+| E4 | Keep the optional platform dependencies in the lockfile. | `@img/sharp-wasm32` and `@emnapi/runtime` are optional WebAssembly builds of `sharp`, which Next.js depends on. They appeared as "extraneous" only after an interrupted first install; a clean `npm ci` does not install them on Windows x64. |
+| E5 | Keep the generated `AGENTS.md` unchanged. | It holds one block managed by Next.js, which `next dev` restores if removed. It does not contradict `CLAUDE.md`. |
+| E6 | `.gitattributes` with `* text=auto eol=lf`, and image and PDF types marked binary. | Git on the development machine has `core.autocrlf=true`. This keeps line endings identical on Windows and Linux. No existing file changed. |
+| E7 | No upgrade of Next.js, React or unrelated dependencies. | Nothing required one. |
