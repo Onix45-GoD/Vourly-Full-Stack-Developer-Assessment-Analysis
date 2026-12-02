@@ -1,0 +1,55 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js build output
+/.next/
+/out/
+/build
+
+# Testing
+/coverage
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Logs and OS files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Deployment
+.vercel
+
+# Environment files: ignore every one, then allow the placeholder example
+.env
+.env.*
+!.env.example
+
+# Credential files
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+service-account*.json
+
+# Private assessment materials (the original brief stays local)
+*.pdf
+/private/
+
+# Claude Code session transcripts
+/transcripts/
+*.jsonl
+*transcript*
+
+# Local administrative scripts (e.g. the one-off staff-role script)
+/local-admin/
+
+# Local Claude Code settings
+.claude/settings.local.json
