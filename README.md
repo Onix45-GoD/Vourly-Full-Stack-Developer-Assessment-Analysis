@@ -2,34 +2,23 @@
 
 A small Next.js app where a customer requests hay delivery and sees their delivery fee, or why their order does not qualify yet. Requests are saved in Supabase.
 
-> Status: the delivery rules, input validation and the customer page with its live delivery estimate are built. Saving requests to Supabase is not implemented yet, so the send button is disabled. See [docs/progress.md](docs/progress.md).
+> Status: the delivery rules, input validation, the customer page with its live delivery estimate, and the database migrations are built and tested locally. The app is not connected to Supabase yet, so the send button is disabled, and the migrations have not been applied to a hosted project. See [docs/progress.md](docs/progress.md).
 
 ## Requirements
 
 - Node.js 24 (LTS). With nvm: `nvm install 24`, then `nvm use 24`
 - npm
-- A free Supabase project (needed once the database stage is complete)
+
+No Docker, PostgreSQL server or Supabase project is needed to run the page or any of the tests below.
 
 ## Run it locally
 
 ```bash
-npm install
-cp .env.example .env.local   # then fill in your own Supabase values
+npm ci
 npm run dev
 ```
 
 Open http://localhost:3000.
-
-## Environment variables
-
-| Variable | Purpose |
-|---|---|
-| `SUPABASE_URL` | Your Supabase project URL |
-| `SUPABASE_PUBLISHABLE_KEY` | Your Supabase publishable key |
-| `TEST_STAFF_EMAIL`, `TEST_STAFF_PASSWORD` | Staff test user, integration tests only |
-| `TEST_NONSTAFF_EMAIL`, `TEST_NONSTAFF_PASSWORD` | Non-staff test user, integration tests only |
-
-Both Supabase variables are read on the server only. The app does not use a secret or service-role key.
 
 ## Commands
 
@@ -40,11 +29,59 @@ Both Supabase variables are read on the server only. The app does not use a secr
 | `npm run start` | Serve the production build |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Generate route types, then `tsc --noEmit` |
-| `npm test` | Unit tests; no Supabase credentials needed |
-| `npm run test:integration` | Security checks against your hosted Supabase project |
+| `npm test` | Unit tests |
+| `npm run test:database` | Database tests on a local, in-memory PostgreSQL (PGlite) |
+| `npm run test:integration` | Reserved for tests against a hosted Supabase project. None exist yet, so it reports "No test files found". |
+
+## Database
+
+The schema lives in two migrations in [supabase/migrations](supabase/migrations), applied in filename order:
+
+1. `20261202140000_create_delivery_requests.sql` creates `public.delivery_requests`, its constraints, and a `BEFORE INSERT` trigger that calculates the delivery outcome.
+2. `20261202150000_secure_delivery_requests_access.sql` adds the grants and row level security policies.
+
+### Who can do what
+
+| Caller | Insert a request | Read requests | Update or delete |
+|---|---|---|---|
+| Anonymous customer | Yes | No | No |
+| Signed-in user who is not staff | Yes | No rows | No |
+| Signed-in staff | Yes | Yes | No |
+
+- A caller can write only five columns: name, phone, ZIP code, bale type and bale count. The outcome, zone, fee, minimum, additional bales, id and timestamp are calculated in the database and cannot be supplied.
+- Staff are users whose JWT carries `app_metadata.role = "staff"`. `app_metadata` can be set only with the project's secret key. `user_metadata`, which a user can edit, is never consulted.
+- The application does not use the secret (`service_role`) key. That key bypasses row level security and must never reach a browser.
+
+### Database tests
+
+```bash
+npm run test:database
+```
+
+This starts an in-memory PostgreSQL (the `@electric-sql/pglite` package, version 0.6.1, which is PostgreSQL 19 compiled to WebAssembly), applies the real migration files, and runs:
+
+- the SQL smoke test in [supabase/tests](supabase/tests/delivery_requests_smoke_test.sql);
+- one test per access scenario for anonymous, signed-in and staff callers;
+- a comparison of the SQL trigger with the TypeScript rules engine over 396 inputs;
+- 30 deliberately broken migrations, each of which the smoke test must catch.
+
+**What these tests do not show.** They run SQL as a given role with simulated JWT claims. They do not involve Supabase Auth, API keys or PostgREST, and PGlite's PostgreSQL version differs from a hosted project's. Behaviour on a hosted Supabase project has not been verified yet.
+
+## Environment variables
+
+Not needed yet. They will be required once the app is connected to Supabase. `.env.example` lists them with placeholder values:
+
+| Variable | Purpose |
+|---|---|
+| `SUPABASE_URL` | Your Supabase project URL |
+| `SUPABASE_PUBLISHABLE_KEY` | Your Supabase publishable key |
+| `TEST_STAFF_EMAIL`, `TEST_STAFF_PASSWORD` | Staff test user, hosted tests only |
+| `TEST_NONSTAFF_EMAIL`, `TEST_NONSTAFF_PASSWORD` | Non-staff test user, hosted tests only |
+
+Both Supabase variables will be read on the server only.
 
 ## Documentation
 
 - [docs/requirements.md](docs/requirements.md) - what the app must do
 - [docs/decision-log.md](docs/decision-log.md) - decisions and their reasons
-- [docs/progress.md](docs/progress.md) - what is done and what is left
+- [docs/progress.md](docs/progress.md) - what is done, what was verified and how

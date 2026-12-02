@@ -149,6 +149,44 @@ Decisions are listed in the order they were made. Each was proposed by Claude Co
 | S14 | The smoke test disables the trigger inside its transaction to test the constraints on their own, then re-enables it. | Otherwise the trigger would correct every forged row before a constraint saw it, and the constraints would be untested. |
 | S15 | The migration and smoke test were executed locally on PGlite (PostgreSQL 19 compiled to WebAssembly) from a temporary folder. PGlite was not added to the project. | No PostgreSQL, Docker or Supabase CLI is installed, and static review alone cannot prove SQL behaviour. Adding PGlite as a dev dependency would make these checks reproducible; that needs approval. |
 
+## Stage 8: row level security and permissions
+
+Final access model for `public.delivery_requests`:
+
+| Caller | Insert the five customer columns | Insert any other column | Select | Update | Delete |
+|---|---|---|---|---|---|
+| `anon` | Yes | No | No (no privilege) | No | No |
+| `authenticated`, not staff | Yes | No | Zero rows | No | No |
+| `authenticated`, staff | Yes | No | Yes | No | No |
+
+| # | Decision | Reason |
+|---|---|---|
+| P1 | A second migration, `20261202150000_secure_delivery_requests_access.sql`, holds all grants and policies. The Stage 7 migration was not modified. | A committed migration is history. Grants and policies belong together, and Supabase's docs say to bundle them in one migration. |
+| P2 | The migration first revokes every table-level and column-level privilege from `PUBLIC`, `anon` and `authenticated`, then grants only what is needed. | The result does not depend on what a project granted automatically. `PUBLIC` is included because every role also holds whatever `PUBLIC` holds. |
+| P3 | `INSERT` is granted on exactly five columns, `customer_name`, `phone`, `zip_code`, `bale_type` and `bale_count`, to `anon` and `authenticated`. There is no table-level `INSERT`. | A table-level grant would cover every column, including the derived ones. With column-level grants, an insert that names `outcome`, `delivery_fee_cents`, `id` or any other protected column is refused with "permission denied" before the trigger runs. |
+| P4 | Column-level privileges are used although Supabase's docs do not recommend them "for most users". | The docs' concern is that a restricted role cannot use `select *` or write to the column at all. That is the intended behaviour here: the public role must not write those columns and has no read access anyway. The trigger remains the primary protection; this is a second layer. |
+| P5 | `anon` has no `SELECT` privilege. `authenticated` has table-level `SELECT`, limited by a policy. | Anonymous callers are refused outright. Signed-in callers who are not staff run the query and get zero rows. |
+| P6 | Two policies only. "Customers can submit delivery requests": `INSERT` to `anon, authenticated` with `CHECK (true)`. "Staff can read delivery requests": `SELECT` to `authenticated` using `(((select auth.jwt()) -> 'app_metadata') ->> 'role') = 'staff'`. | `CHECK (true)` is deliberate: the constraints validate the customer columns and the trigger calculates the rest, so the policy has nothing to judge. With no `UPDATE` or `DELETE` policy and no such grant, changing or removing rows is impossible for the API roles. |
+| P7 | Staff are identified by `app_metadata.role = "staff"` in the verified JWT. `user_metadata` is never read. | Supabase documents `app_metadata` as not editable by the user and `user_metadata` as editable by the user and unsuitable for authorisation. Tests cover a user who writes "staff" into `user_metadata`, a top-level `role` claim, wrong case, arrays, objects and missing claims; none can read. |
+| P8 | `auth.jwt()` is wrapped in a sub-select. | Supabase recommends it so PostgreSQL evaluates the function once per statement instead of once per row. |
+| P9 | The application must insert without `RETURNING` or `.select()`. | `anon` has no `SELECT` privilege, and for a signed-in non-staff user the staff-only policy refuses the new row. Both were tested. Permissions are never loosened to get the row back. |
+| P10 | `service_role` is not mentioned in either migration and keeps whatever the project gives it. No policy names it and nothing is granted to it. | It is Supabase's administrative role and bypasses RLS by design. The customer-facing application uses the publishable key and the `anon` role only. The secret key is never placed in application code, never sent to a browser, and is not needed for a customer insert. It must not be used to work around a permission error. |
+| P11 | Staff test user (planned for Stage 9, not done yet): create the user in the Supabase dashboard, then set `app_metadata.role` to `"staff"` with the Admin API call `auth.admin.updateUserById()`, run from a local, git-ignored script whose secret key lives in `.env.admin.local`. The script reads the existing `app_metadata` first and merges, and the user must sign in again for the new claim to appear in their JWT. | This is the documented way to set `app_metadata`. Keeping the script and key out of the repository and out of the Next.js environment limits exposure of the secret key. |
+| P12 | PGlite is added as an exact dev dependency, `@electric-sql/pglite@0.6.1`, and `npm run test:database` runs the real migrations and the SQL smoke test on it. | The identity, version and integrity hash were checked against the copy used in Stage 7 before installing. It needs no Docker, PostgreSQL server or Supabase project, and it is not shipped in the application. |
+| P13 | The harness creates the roles `anon`, `authenticated` and `service_role`, grants them everything by default, and adds a test-only `auth` schema whose `auth.jwt()` body is copied from Supabase's own source. Roles are switched with `SET LOCAL ROLE` and claims are placed in `request.jwt.claims`. | The automatic grants make the migration's `REVOKE` statements do real work. The `auth.jwt()` stand-in exists only in `tests/database/support`; no migration creates or replaces anything in the `auth` schema. |
+| P14 | The SQL smoke test's Stage 7 "nobody has access" section was replaced by ACCESS A to N. Sections A to M (rules, forged values, invalid input, constraints with the trigger off) are unchanged. | The fail-closed baseline is no longer the intended state. |
+| P15 | The suite includes 30 deliberately broken migrations, and the smoke test must fail for each. | A security test that cannot fail proves nothing. Examples: `SELECT` granted to `anon`, a table-level `INSERT`, a policy reading `user_metadata`, an extra `UPDATE` policy, RLS disabled. |
+| P16 | A known gap is recorded as a test: the database accepts a well-formed +1 phone number from another country, which the application rejects. | The database checks shape only. A direct API caller can store such a number. It cannot affect any derived value. |
+
+### Supabase CLI and explicit transactions
+
+Both migrations are wrapped in `begin; ... commit;`. I checked whether the Supabase CLI accepts that.
+
+- **Evidence:** the CLI's current source (`supabase/cli`, branch `develop`, `apps/cli/src/command-internal/migration-apply.ts`) detects `BEGIN`, `COMMIT` and similar statements. Its comment reads: "A file with authored transaction boundaries owns those semantics; execute statements exactly as written and only record history after they all succeed."
+- **Conclusion:** no incompatibility found. The CLI runs such a file statement by statement and issues `ROLLBACK` if one fails.
+- **One consequence:** for a file without its own transaction, the CLI records the migration in its history table inside the same transaction as the migration. For a file with its own `COMMIT`, the history row is written afterwards. If that last write failed, the migration would be applied but not recorded.
+- **Not verified:** I read the source; I did not run the CLI, and older CLI versions may behave differently. The Stage 7 migration was left as committed.
+
 ### Stage 6 QA follow-ups
 
 Recorded for a later stage. Stage 6 was not reopened.

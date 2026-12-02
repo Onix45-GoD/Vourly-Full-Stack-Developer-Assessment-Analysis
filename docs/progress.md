@@ -12,8 +12,8 @@
 | 4 | Delivery rules engine and unit tests | Done, approved |
 | 5 | Customer input validation and unit tests | Done, approved |
 | 6 | Customer-facing interface and live delivery preview | Done, approved |
-| 7 | Database schema and delivery calculation trigger | Done, awaiting approval. Not yet applied to Supabase |
-| 8 | RLS policies and grants | Not started |
+| 7 | Database schema and delivery calculation trigger | Done, approved. Not yet applied to Supabase |
+| 8 | Row level security, grants and the local database test suite | Done, awaiting approval. Not yet applied to Supabase |
 | 9 | Supabase project setup and live database verification | Not started |
 | Later (Stage 10) | Server Action and request submission | Not started |
 | Later | Final documentation and pull request | Not started |
@@ -176,6 +176,50 @@ PGlite is real PostgreSQL, but it is not Supabase: the PostgreSQL version, local
 | `npm run typecheck` | Passed |
 | `npm run build` | Passed |
 | `git diff --check` | No whitespace errors |
+
+## Stage 8 verification (Node 24.23.0)
+
+### What has and has not been verified
+
+| Target | Status |
+|---|---|
+| The Supabase project | **Not verified.** No project exists yet. Neither migration has been applied, and the smoke test has not been run there. |
+| `npm run test:database` on PGlite 0.6.1 (PostgreSQL 19.0, WebAssembly) | **Run.** Results below. |
+
+The local suite proves the SQL: grants, policies, constraints and the trigger behave as intended when a statement runs as a given role with given JWT claims. It does **not** prove any of the following, which need a hosted project and are left for later stages:
+
+- that Supabase Auth issues and verifies a token carrying `app_metadata.role`;
+- that the API gateway maps a publishable key to `anon` and a signed-in user to `authenticated`;
+- that PostgREST builds an insert naming only the five columns, or how it reports errors;
+- that the Data API exposes the table as expected;
+- that the migrations behave the same on the hosted PostgreSQL version;
+- that the real `auth.jwt()` matches the copy used in the tests.
+
+### Database test results
+
+| File | Tests | What it covers |
+|---|---|---|
+| `tests/database/smoke-test.test.ts` | 35 | The SQL smoke test on a fresh database, and 30 deliberately broken migrations that it must catch |
+| `tests/database/access.test.ts` | 64 | Each kind of caller, one scenario per test, plus the privilege matrix |
+| `tests/database/parity.test.ts` | 43 | SQL trigger against `evaluateDelivery()` for 396 inputs; database constraints against `validateCustomerInput()` |
+| `tests/database/migrations.test.ts` | 12 | Migration order, fail-closed state after the first migration, re-application, `service_role` unchanged |
+| **Total** | **154** | |
+
+All 154 passed, run from a clean `npm ci`. The suite takes about 40 seconds.
+
+The scenario tests were also checked by temporarily breaking the access migration on disk in four ways (policy reading `user_metadata`, table-level `INSERT`, `SELECT` granted to `anon`, `UPDATE` and `DELETE` granted to `authenticated`). Between 4 and 28 tests failed each time, and the file was restored afterwards.
+
+### Other checks
+
+| Command | Result |
+|---|---|
+| `npm ci` | Passed: lockfile unchanged |
+| `npm test` | Passed: 10 files, 471 tests |
+| `npm run lint` | Passed, no findings |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `git diff --check` | No whitespace errors |
+| `npm ls` | Clean |
 
 ## History of failures
 
