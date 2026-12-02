@@ -10,7 +10,7 @@
 | 3 | Project initialisation and Git workflow | Done, approved |
 | 3.1 | Environment stability review | Done |
 | 4 | Delivery rules engine and unit tests | Done, approved |
-| 5 | Next stage. Planned scope: server-side validation and unit tests | Not started |
+| 5 | Customer input validation and unit tests | Done, awaiting approval |
 | Later | Database migration, staff user, integration tests | Not started |
 | Later | Server Action and form | Not started |
 | Later | Mobile and accessibility pass | Not started |
@@ -64,6 +64,38 @@ Five deliberate faults were introduced one at a time to confirm the tests detect
 | Zone 2 two-string minimum changed from 40 to 39 | 11 |
 | Zone 1 fee changed from 4000 to 4500 cents | 19 |
 | Upper limit on bale count removed | 3 |
+
+## Stage 5 verification (Node 24.23.0)
+
+| Command | Result |
+|---|---|
+| `npm test`, before implementation | Failed as intended: 3 new suites could not import the missing modules; the 133 existing tests passed |
+| `npm test`, after implementation | Passed: 8 files, 406 tests |
+| `npm run lint` | Passed, no findings |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `git diff --check` | No whitespace errors |
+
+Test counts: customer input 195, phone 66, validation-to-rules 12, plus the 133 from earlier stages.
+
+Twelve deliberate faults were introduced one at a time, and the files were restored each time:
+
+| Fault | Result |
+|---|---|
+| US country check removed | Caught, 11 tests failed |
+| `isValid()` check removed | Not caught at first. Six tests for unassigned area codes were added; now caught, 5 tests fail |
+| Phone character allow-list removed | Caught, 1 |
+| Name length counted in UTF-16 units | Caught, 1 |
+| Name control-character check removed | Caught, 5 |
+| ZIP allowed to exceed 5 digits | Caught, 1 |
+| Bale count allowed decimals | Caught, 4 |
+| Bale count upper limit removed | Caught, 2 |
+| Unexpected properties accepted | Caught, 19 |
+| Inherited properties read | Caught, 1 |
+| Extension check removed | Not caught: the character allow-list already refuses every extension format |
+| Strict parsing turned off | Not caught: the character allow-list already refuses surrounding text |
+
+The last two are overlapping layers, kept on purpose. Each is unreachable by a test while the other is in place.
 
 ## History of failures
 
