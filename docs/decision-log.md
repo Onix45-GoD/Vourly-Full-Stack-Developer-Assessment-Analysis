@@ -78,3 +78,15 @@ Decisions are listed in the order they were made. Each was proposed by Claude Co
 | E5 | Keep the generated `AGENTS.md` unchanged. | It holds one block managed by Next.js, which `next dev` restores if removed. It does not contradict `CLAUDE.md`. |
 | E6 | `.gitattributes` with `* text=auto eol=lf`, and image and PDF types marked binary. | Git on the development machine has `core.autocrlf=true`. This keeps line endings identical on Windows and Linux. No existing file changed. |
 | E7 | No upgrade of Next.js, React or unrelated dependencies. | Nothing required one. |
+
+## Stage 4: delivery rules engine
+
+| # | Decision | Reason |
+|---|---|---|
+| R1 | Tests were written first and run red before any rule code existed. Expected values are hand-written literals from the brief, never computed by the code under test. | A test that derives its expectation from the implementation cannot catch a wrong rule. |
+| R2 | `evaluateDelivery()` throws `InvalidDeliveryInputError` for an invalid bale type or bale count, instead of returning a fifth outcome. | Only four outcomes are approved. Invalid input is a validation failure and must never produce a delivery result. The check runs before the ZIP lookup, so an unsupported ZIP cannot bypass it. |
+| R3 | ZIP format is not checked in the rules engine. Any value not in the list is `unsupported_zip`. | Format is the validator's job. The engine's only question is whether a distance exists. |
+| R4 | ZIP distances are held in a `Map`, not a plain object. | A plain object would resolve inherited names such as `constructor` and return a function as a "distance". |
+| R5 | Every result has the same six properties, with `null` where a value does not apply. | The shape matches the calculated database columns one-to-one, which keeps the planned parity test simple. Database naming conversion is not in this module. |
+| R6 | `zoneForDistance()` is exported and tested directly, including negative, `NaN` and infinite distances. | It lets the boundaries be tested independently of the five fixtures. |
+| R7 | The eligible message is `Zone 1 delivery fee: $40.` It does not mention confirmation. | The "request received, staff will call to confirm" notice belongs to the form, which is a later stage. |
