@@ -1,0 +1,68 @@
+# Decision log
+
+Decisions are listed in the order they were made. Each was proposed by Claude Code and approved, or corrected, by Johnrie Ellaga.
+
+## Stage 1: requirements
+
+| # | Decision | Reason |
+|---|---|---|
+| D1 | Save every valid submission, with an `outcome` of `eligible`, `below_minimum`, `custom_quote` or `unsupported_zip`. Invalid input is never saved. | The brief does not say whether non-qualifying requests are saved. Custom-quote and unsupported-ZIP customers are leads who need a call back. |
+| D1a | Never imply a delivery is confirmed. | Even an eligible request needs staff confirmation; the real business calls to confirm every online order. |
+| D2 | Unsupported-ZIP message: `We don't have a delivery distance for ZIP [ZIP]. Call for a quote: (352) 528-1255`. | The brief gives no exact wording. This invents no distance and uses the brief's phone number. |
+| D3 | No business maximum on bales. Accept 1 to 2,147,483,647. | The brief sets no cap. The PostgreSQL `integer` limit is a technical bound, not an invented rule. |
+| D4 | The original brief PDF stays local and is git-ignored. | It is Vourly's document. |
+| D5 | Submit the Claude Code session transcript, not a Loom. | The brief allows either. |
+
+### Assumptions approved in Stage 1
+
+1. Phone: accept common US formats, store as `+1XXXXXXXXXX`, reject extensions.
+2. Bale count: digits only, so `10.0` and `1e3` are rejected.
+3. Name: at most 100 characters after trimming.
+4. Below-minimum message shows the zone, fee, minimum and exact additional quantity.
+5. Staff authorisation uses Supabase `app_metadata`, never `user_metadata`.
+6. RLS is verified by a reproducible script using anonymous, non-staff and staff access.
+7. Each valid resubmission creates a separate record. There is no de-duplication.
+
+## Stage 2: architecture
+
+| # | Decision | Reason |
+|---|---|---|
+| A1 | A `BEFORE INSERT` trigger derives `id`, `created_at` and every calculated column. It is the primary security boundary. | "The public can insert" means anyone can call the Supabase Data API directly and bypass the Next.js server. The trigger discards whatever a caller sends for calculated columns. |
+| A2 | Column-level `INSERT` grant on the five customer columns only, as a second layer. | A forgery attempt fails loudly instead of being silently ignored. If this does not work through the Data API, it is dropped and the trigger remains; RLS is not weakened. |
+| A3 | `CHECK` constraints on the customer columns only. | They re-check format and range for direct API callers. |
+| A4 | No secret or service-role key in the app. The server inserts with the publishable key, as the `anon` role. | The normal submission flow runs under the intended RLS model. |
+| A5 | The server never reads back the inserted row. | The public role has no read access. |
+| A6 | Delivery rules exist in TypeScript (what the customer sees) and in the SQL trigger (what is stored). A parity integration test compares them. | The server cannot read the stored row, so it must compute the displayed result itself. |
+| A7 | Plain TypeScript validation with `libphonenumber-js` for phone numbers. No schema library. | Five fields do not need an abstraction; phone parsing does need a maintained library. |
+| A8 | Staff role set with the documented `auth.admin.updateUserById()` from a local, git-ignored script. The secret key lives in `.env.admin.local`, which Next.js does not load. | The documented method needs a secret key; keeping it out of the app and the repository limits its exposure. |
+| A9 | `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`, both server-side. | The browser submits through a Server Action and never calls Supabase. |
+| A10 | Integration tests run against a hosted Supabase project, separately from unit tests. No local Docker. | Unit tests must run with no credentials. |
+| A11 | Fees are stored as integer cents (4000, 5500). | Avoids decimal money values. |
+
+### Names
+
+| Concept | TypeScript | SQL column |
+|---|---|---|
+| Name | `customerName` | `customer_name` |
+| Phone | `phone` | `phone` |
+| ZIP | `zipCode` | `zip_code` |
+| Bale type | `baleType` | `bale_type` |
+| Bale count | `baleCount` | `bale_count` |
+| Outcome | `outcome` | `outcome` |
+| Distance | `distanceMiles` | `distance_miles` |
+| Zone | `zone` | `zone` |
+| Fee | `deliveryFeeCents` | `delivery_fee_cents` |
+| Minimum | `minimumBales` | `minimum_bales` |
+| Shortfall | `additionalBales` | `additional_bales` |
+
+## Stage 3: project initialisation
+
+| # | Decision | Reason |
+|---|---|---|
+| I1 | Scaffold with `create-next-app` in a temporary folder, then copy files in. | The project folder already held the brief, `.gitignore` and `README.md`; nothing was overwritten. |
+| I2 | Keep the scaffold's `next.config.ts` defaults, including `cacheComponents`. | They are the current Next.js defaults; departing from them needs a reason. |
+| I3 | Keep the generated `AGENTS.md` and import it from `CLAUDE.md`. | `next dev` re-creates it, and it tells coding agents to read the Next.js docs bundled in `node_modules`. |
+| I4 | No `vite-tsconfig-paths`, jsdom or Testing Library. The `@/` alias is set directly in the Vitest configs. | The planned tests cover pure functions and a Server Action, not rendered components. |
+| I5 | `@supabase/supabase-js` is not installed yet. | It is added with the database stage, when it is first used. |
+| I6 | The default template images in `public/` were not copied. | They are unused. |
+| I7 | System font stack instead of the scaffold's `next/font/google` Geist fonts. | The first `npm run build` failed because the fonts could not be downloaded from Google. A build should not depend on a network request. |
