@@ -1,0 +1,100 @@
+# Applies the SQL files in supabase/migrations to the hosted Supabase project
+# with the Supabase CLI, from a GitHub runner.
+#
+# Why this exists: the developer's own network blocks outbound PostgreSQL
+# connections, and the CLI has no HTTPS mode. Running the same CLI here keeps
+# the normal migration workflow (versions come from the file names, history is
+# recorded by the CLI) without any manual SQL.
+#
+# What triggers what:
+#   - Push to the feature branch or main that touches migrations: DRY RUN only.
+#   - Manual run ("Run workflow"): DRY RUN only.
+#   - Push of a tag named db-apply/<anything>: dry run, then APPLY.
+#     Nothing is ever applied without that tag.
+#
+# Required repository secret (Settings > Secrets and variables > Actions):
+#   SUPABASE_DB_PASSWORD   the project's database password
+#
+# The CLI connects with a database URL built from that secret, through the
+# project's session pooler (IPv4). This needs no Supabase access token and no
+# API keys. The password is never written in this file, and both it and the
+# URL are masked in the logs.
+name: Supabase migrations
+
+on:
+  push:
+    branches:
+      - main
+      - feat/hay-delivery-request
+    paths:
+      - "supabase/migrations/**"
+      - ".github/workflows/supabase-migrations.yml"
+      - ".github/scripts/run-cli.sh"
+    tags:
+      - "db-apply/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-migrations
+  cancel-in-progress: false
+
+env:
+  SUPABASE_PROJECT_REF: cryuuybloacejiiifcim
+  SUPABASE_POOLER_HOST: aws-2-us-east-1.pooler.supabase.com
+
+jobs:
+  migrate:
+    name: ${{ startsWith(github.ref, 'refs/tags/db-apply/') && 'Dry run, then apply' || 'Dry run only' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies (exact versions from the lockfile)
+        run: npm ci
+
+      - name: Check that the secret is set
+        run: |
+          if [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "::error::Secret SUPABASE_DB_PASSWORD is not set."
+            exit 1
+          fi
+
+      - name: Build the database URL (masked, never printed)
+        run: |
+          encoded="$(node -e 'process.stdout.write(encodeURIComponent(process.env.SUPABASE_DB_PASSWORD))')"
+          echo "::add-mask::$encoded"
+          url="postgresql://postgres.${SUPABASE_PROJECT_REF}:${encoded}@${SUPABASE_POOLER_HOST}:5432/postgres"
+          echo "::add-mask::$url"
+          echo "SUPABASE_DB_URL=$url" >> "$GITHUB_ENV"
+
+      - name: Show CLI version and local migration files
+        run: |
+          npx supabase --version
+          ls -1 supabase/migrations
+
+      - name: Migration history before
+        run: bash .github/scripts/run-cli.sh "Migration history before" npx supabase migration list --remote="$SUPABASE_DB_URL"
+
+      - name: Dry run (changes nothing)
+        run: bash .github/scripts/run-cli.sh "Dry run" npx supabase db push --remote="$SUPABASE_DB_URL" --dry-run
+
+      - name: Apply migrations
+        if: startsWith(github.ref, 'refs/tags/db-apply/')
+        run: bash .github/scripts/run-cli.sh "Apply migrations" npx supabase db push --remote="$SUPABASE_DB_URL" --yes
+
+      - name: Migration history after
+        if: startsWith(github.ref, 'refs/tags/db-apply/')
+        run: bash .github/scripts/run-cli.sh "Migration history after" npx supabase migration list --remote="$SUPABASE_DB_URL"
