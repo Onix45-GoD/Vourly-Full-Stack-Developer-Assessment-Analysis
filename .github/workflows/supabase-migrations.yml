@@ -1,0 +1,91 @@
+# Applies the SQL files in supabase/migrations to the hosted Supabase project
+# with the Supabase CLI, from a GitHub runner.
+#
+# Why this exists: the developer's own network blocks outbound PostgreSQL
+# connections, and the CLI has no HTTPS mode. Running the same CLI here keeps
+# the normal migration workflow (versions come from the file names, history is
+# recorded by the CLI) without any manual SQL.
+#
+# What triggers what:
+#   - Push to the feature branch or main that touches migrations: DRY RUN only.
+#   - Manual run ("Run workflow"): DRY RUN only.
+#   - Push of a tag named db-apply/<anything>: dry run, then APPLY.
+#     Nothing is ever applied without that tag.
+#
+# Required repository secrets (Settings > Secrets and variables > Actions):
+#   SUPABASE_ACCESS_TOKEN  a Supabase access token for this project
+#   SUPABASE_DB_PASSWORD   the project's database password
+# Neither value is printed by this workflow. No API keys are needed here.
+name: Supabase migrations
+
+on:
+  push:
+    branches:
+      - main
+      - feat/hay-delivery-request
+    paths:
+      - "supabase/migrations/**"
+      - ".github/workflows/supabase-migrations.yml"
+    tags:
+      - "db-apply/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-migrations
+  cancel-in-progress: false
+
+env:
+  SUPABASE_PROJECT_REF: cryuuybloacejiiifcim
+
+jobs:
+  migrate:
+    name: ${{ startsWith(github.ref, 'refs/tags/db-apply/') && 'Dry run, then apply' || 'Dry run only' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies (exact versions from the lockfile)
+        run: npm ci
+
+      - name: Check that both secrets are set
+        run: |
+          missing=0
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::Secret SUPABASE_ACCESS_TOKEN is not set."; missing=1; fi
+          if [ -z "$SUPABASE_DB_PASSWORD" ]; then echo "::error::Secret SUPABASE_DB_PASSWORD is not set."; missing=1; fi
+          exit "$missing"
+
+      - name: Show CLI version and local migration files
+        run: |
+          npx supabase --version
+          ls -1 supabase/migrations
+
+      - name: Link to the hosted project
+        run: npx supabase link --project-ref "$SUPABASE_PROJECT_REF"
+
+      - name: Migration history before
+        run: npx supabase migration list --remote
+
+      - name: Dry run (changes nothing)
+        run: npx supabase db push --remote --dry-run
+
+      - name: Apply migrations
+        if: startsWith(github.ref, 'refs/tags/db-apply/')
+        run: npx supabase db push --remote --yes
+
+      - name: Migration history after
+        if: startsWith(github.ref, 'refs/tags/db-apply/')
+        run: npx supabase migration list --remote

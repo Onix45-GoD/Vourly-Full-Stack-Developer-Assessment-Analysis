@@ -75,10 +75,18 @@ Not needed yet. They will be required once the app is connected to Supabase. `.e
 |---|---|
 | `SUPABASE_URL` | Your Supabase project URL |
 | `SUPABASE_PUBLISHABLE_KEY` | Your Supabase publishable key |
-| `TEST_STAFF_EMAIL`, `TEST_STAFF_PASSWORD` | Staff test user, hosted tests only |
-| `TEST_NONSTAFF_EMAIL`, `TEST_NONSTAFF_PASSWORD` | Non-staff test user, hosted tests only |
 
 Both Supabase variables will be read on the server only.
+
+## Database migrations
+
+The SQL files in [supabase/migrations](supabase/migrations) are applied to the hosted Supabase project by the Supabase CLI (version 3.5.0, pinned in `package.json`), run from GitHub Actions: [.github/workflows/supabase-migrations.yml](.github/workflows/supabase-migrations.yml).
+
+- A push that changes a migration runs a dry run only. It changes nothing.
+- Migrations are applied only when a tag named `db-apply/...` is pushed.
+- The workflow needs two repository secrets, `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD`. Neither is stored in this repository.
+
+The CLI runs in GitHub Actions because the development network blocks outbound PostgreSQL connections.
 
 ## Documentation
 
