@@ -16,7 +16,7 @@
 | 8 | Row level security, grants and the local database test suite | Done, approved. Applied to the hosted project in Stage 9 |
 | 9 | Supabase project setup and live database verification | Done, approved |
 | 10 | Server Action and request submission | Done, awaiting approval |
-| Later | Final documentation and pull request | Not started |
+| Later | Final documentation and pull request | Pull request #1 open; description drafted for review |
 
 ## Environment
 
@@ -387,7 +387,7 @@ The stored rows were then read back by a temporary staff user: 7 rows for the ru
 ## Known issues
 
 - npm reports `eslint@9.39.5` as no longer supported. See decision E2 in the decision log.
-- `main` and `feat/hay-delivery-request` are on GitHub. No pull request has been prepared by the assistant yet.
+- `main` and `feat/hay-delivery-request` are on GitHub, with pull request #1 open from the feature branch into `main`.
 - The GitHub repository secret `SUPABASE_ACCESS_TOKEN` is no longer used and can be deleted.
 - Synthetic rows from the Stage 10 browser checks (names starting `APP TEST`) stay in the hosted table until deleted in the SQL Editor.
 - The same request can be sent again after "Start another request" or a reload; nothing detects duplicates.
