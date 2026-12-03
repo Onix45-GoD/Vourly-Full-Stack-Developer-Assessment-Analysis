@@ -84,7 +84,7 @@ The SQL files in [supabase/migrations](supabase/migrations) are applied to the h
 
 - A push that changes a migration runs a dry run only. It changes nothing.
 - Migrations are applied only when a tag named `db-apply/...` is pushed.
-- The workflow needs two repository secrets, `SUPABASE_ACCESS_TOKEN` and `SUPABASE_DB_PASSWORD`. Neither is stored in this repository.
+- The workflow needs one repository secret, `SUPABASE_DB_PASSWORD`. It is not stored in this repository.
 
 The CLI runs in GitHub Actions because the development network blocks outbound PostgreSQL connections.
 

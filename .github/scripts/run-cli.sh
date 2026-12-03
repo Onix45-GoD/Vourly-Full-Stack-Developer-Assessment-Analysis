@@ -5,8 +5,8 @@
 #
 # Usage: run-cli.sh "<title>" <command> [args...]
 #
-# The secrets are passed to the CLI through the environment only, never as
-# arguments, and GitHub masks secret values in logs and annotations.
+# Secret values come from the environment, never from this file, and GitHub
+# masks them in logs and annotations.
 set -u
 
 title="$1"

@@ -12,10 +12,13 @@
 #   - Push of a tag named db-apply/<anything>: dry run, then APPLY.
 #     Nothing is ever applied without that tag.
 #
-# Required repository secrets (Settings > Secrets and variables > Actions):
-#   SUPABASE_ACCESS_TOKEN  a Supabase access token for this project
+# Required repository secret (Settings > Secrets and variables > Actions):
 #   SUPABASE_DB_PASSWORD   the project's database password
-# Neither value is printed by this workflow. No API keys are needed here.
+#
+# The CLI connects with a database URL built from that secret, through the
+# project's session pooler (IPv4). This needs no Supabase access token and no
+# API keys. The password is never written in this file, and both it and the
+# URL are masked in the logs.
 name: Supabase migrations
 
 on:
@@ -40,6 +43,7 @@ concurrency:
 
 env:
   SUPABASE_PROJECT_REF: cryuuybloacejiiifcim
+  SUPABASE_POOLER_HOST: aws-2-us-east-1.pooler.supabase.com
 
 jobs:
   migrate:
@@ -47,7 +51,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
     steps:
       - name: Check out the repository
@@ -62,31 +65,36 @@ jobs:
       - name: Install dependencies (exact versions from the lockfile)
         run: npm ci
 
-      - name: Check that both secrets are set
+      - name: Check that the secret is set
         run: |
-          missing=0
-          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then echo "::error::Secret SUPABASE_ACCESS_TOKEN is not set."; missing=1; fi
-          if [ -z "$SUPABASE_DB_PASSWORD" ]; then echo "::error::Secret SUPABASE_DB_PASSWORD is not set."; missing=1; fi
-          exit "$missing"
+          if [ -z "$SUPABASE_DB_PASSWORD" ]; then
+            echo "::error::Secret SUPABASE_DB_PASSWORD is not set."
+            exit 1
+          fi
+
+      - name: Build the database URL (masked, never printed)
+        run: |
+          encoded="$(node -e 'process.stdout.write(encodeURIComponent(process.env.SUPABASE_DB_PASSWORD))')"
+          echo "::add-mask::$encoded"
+          url="postgresql://postgres.${SUPABASE_PROJECT_REF}:${encoded}@${SUPABASE_POOLER_HOST}:5432/postgres"
+          echo "::add-mask::$url"
+          echo "SUPABASE_DB_URL=$url" >> "$GITHUB_ENV"
 
       - name: Show CLI version and local migration files
         run: |
           npx supabase --version
           ls -1 supabase/migrations
 
-      - name: Link to the hosted project
-        run: bash .github/scripts/run-cli.sh "Link" npx supabase link --project-ref "$SUPABASE_PROJECT_REF"
-
       - name: Migration history before
-        run: bash .github/scripts/run-cli.sh "Migration history before" npx supabase migration list --remote
+        run: bash .github/scripts/run-cli.sh "Migration history before" npx supabase migration list --remote="$SUPABASE_DB_URL"
 
       - name: Dry run (changes nothing)
-        run: bash .github/scripts/run-cli.sh "Dry run" npx supabase db push --remote --dry-run
+        run: bash .github/scripts/run-cli.sh "Dry run" npx supabase db push --remote="$SUPABASE_DB_URL" --dry-run
 
       - name: Apply migrations
         if: startsWith(github.ref, 'refs/tags/db-apply/')
-        run: bash .github/scripts/run-cli.sh "Apply migrations" npx supabase db push --remote --yes
+        run: bash .github/scripts/run-cli.sh "Apply migrations" npx supabase db push --remote="$SUPABASE_DB_URL" --yes
 
       - name: Migration history after
         if: startsWith(github.ref, 'refs/tags/db-apply/')
-        run: bash .github/scripts/run-cli.sh "Migration history after" npx supabase migration list --remote
+        run: bash .github/scripts/run-cli.sh "Migration history after" npx supabase migration list --remote="$SUPABASE_DB_URL"
