@@ -2,23 +2,24 @@
 
 A small Next.js app where a customer requests hay delivery and sees their delivery fee, or why their order does not qualify yet. Requests are saved in Supabase.
 
-> Status: the delivery rules, input validation, the customer page with its live delivery estimate, and the database migrations are built and tested. The migrations are applied to a hosted Supabase project and verified there. The app is not connected to Supabase yet, so the send button is disabled. See [docs/progress.md](docs/progress.md).
+> Status: complete for the assessment brief. A customer can send a request; it is validated on the server and saved in Supabase. What was verified, and how, is in [docs/progress.md](docs/progress.md).
 
 ## Requirements
 
 - Node.js 24 (LTS). With nvm: `nvm install 24`, then `nvm use 24`
 - npm
 
-No Docker, PostgreSQL server or Supabase project is needed to run the page or any of the tests below.
+No Docker or PostgreSQL server is needed. The tests run without a Supabase project. Sending a request needs one: see "Environment variables" and "Database migrations".
 
 ## Run it locally
 
 ```bash
 npm ci
+cp .env.example .env.local   # then fill in your Supabase URL and publishable key
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. Without `.env.local` the page and the live estimate still work; sending a request shows "We could not send your request. Nothing was saved."
 
 ## Commands
 
@@ -31,7 +32,16 @@ Open http://localhost:3000.
 | `npm run typecheck` | Generate route types, then `tsc --noEmit` |
 | `npm test` | Unit tests |
 | `npm run test:database` | Database tests on a local, in-memory PostgreSQL (PGlite) |
-| `npm run test:integration` | Reserved for tests against a hosted Supabase project. None exist yet, so it reports "No test files found". |
+| `npm run test:integration` | Reserved for automated tests against a hosted Supabase project. None exist, so it reports "No test files found". Hosted behaviour was checked with one-off scripts instead; see [docs/progress.md](docs/progress.md). |
+
+## How a request is handled
+
+1. The browser shows a live estimate from the delivery rules. This is a convenience only.
+2. On send, the form posts to a Server Action ([app/actions.ts](app/actions.ts)). The server validates all five fields again and refuses anything else, including extra fields.
+3. Invalid requests are never saved. The customer sees a message under each field.
+4. A valid request is inserted with the publishable key: five columns, and the row is not read back.
+5. The database calculates the outcome, zone, fee and minimums itself, with a trigger, and checks them with constraints.
+6. The customer sees the fee, how many more bales are needed, or the call-for-a-quote message. A saved request is never described as a confirmed delivery.
 
 ## Database
 
@@ -69,14 +79,14 @@ This starts an in-memory PostgreSQL (the `@electric-sql/pglite` package, version
 
 ## Environment variables
 
-Not read by the app yet. They will be required once the app is connected to Supabase. `.env.example` lists them with placeholder values:
+Required to send a request. `.env.example` lists them with placeholder values:
 
 | Variable | Purpose |
 |---|---|
 | `SUPABASE_URL` | Your Supabase project URL |
 | `SUPABASE_PUBLISHABLE_KEY` | Your Supabase publishable key |
 
-Both Supabase variables will be read on the server only.
+Both are read on the server only. Neither has a `NEXT_PUBLIC_` prefix, so neither is sent to the browser.
 
 ## Database migrations
 

@@ -31,7 +31,7 @@ export function TextField({ id, label, hint, error, ...inputProps }: TextFieldPr
         id={id}
         aria-describedby={describedBy}
         aria-invalid={error ? true : undefined}
-        className={`mt-2 block min-h-12 w-full rounded-md border bg-surface px-3 text-base text-ink placeholder:text-muted${
+        className={`mt-2 block min-h-12 w-full rounded-md border bg-surface px-3 text-base text-ink placeholder:text-muted ${
           error ? "border-danger border-2" : "border-field-border"
         }`}
         {...inputProps}

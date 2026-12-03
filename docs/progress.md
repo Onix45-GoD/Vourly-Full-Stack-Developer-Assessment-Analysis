@@ -14,8 +14,8 @@
 | 6 | Customer-facing interface and live delivery preview | Done, approved |
 | 7 | Database schema and delivery calculation trigger | Done, approved. Applied to the hosted project in Stage 9 |
 | 8 | Row level security, grants and the local database test suite | Done, approved. Applied to the hosted project in Stage 9 |
-| 9 | Supabase project setup and live database verification | Done, awaiting approval |
-| Later (Stage 10) | Server Action and request submission | Not started |
+| 9 | Supabase project setup and live database verification | Done, approved |
+| 10 | Server Action and request submission | Done, awaiting approval |
 | Later | Final documentation and pull request | Not started |
 
 ## Environment
@@ -300,6 +300,78 @@ Expected values were literals from the brief. The two temporary Auth users were 
 | `node local-admin/check-project.mjs` (git-ignored) | 19 passed, 0 failed |
 | `node local-admin/verify-hosted-api.mjs` (git-ignored) | 22 passed, 0 failed |
 
+## Stage 10 verification (request submission)
+
+### What was built
+
+- `app/actions.ts`: the Server Action. It reads the form data, and hands it to the submission logic.
+- `lib/delivery-requests/submit.ts`: validates, evaluates the delivery rules, stores the request, and returns a state shaped for the page.
+- `lib/delivery-requests/store.ts`: the single database operation, an insert of five columns with no row read back.
+- `lib/supabase/server-client.ts`: server-only client using the publishable key.
+- `components/delivery-request-form.tsx`: the send button is enabled; server messages, a sending state, a receipt and a problem notice were added. The temporary Stage 6 notice is gone.
+
+### Unit tests
+
+| File | Tests | What it covers |
+|---|---|---|
+| `tests/unit/delivery-requests/submit.test.ts` | 39 | Each outcome saved once with values from the brief; invalid and forged requests never stored; save failures never reported as success; form-data reading |
+| `tests/unit/delivery-requests/store.test.ts` | 12 | Exactly five columns; the row is never read back; error codes mapped; error text not passed on |
+| `tests/unit/components/delivery-ui.test.tsx` | 47 (was 29) | Enabled button, receipt for each outcome, problem notices, no "confirmed" wording |
+
+`npm test`: 12 files, 540 tests, all passing.
+
+The new tests were checked by breaking the code in five ways: reading the row back, sending a calculated column, reporting success after a failed save, storing invalid requests, and returning the customer's name. Between 1 and 18 tests failed each time, and the files were restored.
+
+### Real browser, real database
+
+A throwaway script drove headless Chrome against a production build (`next build`, `next start`) connected to the hosted project. It is not in the repository.
+
+| Check | Result |
+|---|---|
+| Empty form | Blocked by the browser; nothing posted |
+| Eligible, below minimum, custom quote, unsupported ZIP | Receipt with the wording from the brief; each says it is not a delivery confirmation or does not qualify yet |
+| While sending | Button disabled, "Sending your request…" |
+| After sending | Form replaced by the receipt; focus moved to it; no name, phone or mileage shown |
+| Phone number the browser accepts but the server refuses | Not sent; message under the field; typed values kept |
+| Forged extra field `outcome` added to the form | Refused |
+| Double click on send | One request posted, one row stored |
+| Connection dropped | "We could not confirm that your request was sent…" |
+| Database unreachable; key not configured (two extra servers) | "We could not send your request. Nothing was saved…"; no receipt |
+| Receipt at 320, 375 and 1440 pixels wide | No horizontal overflow |
+| Console | No errors or warnings |
+
+25 checks passed on the main run and 4 on each of the two failure runs.
+
+The stored rows were then read back by a temporary staff user: 7 rows for the run, one per accepted request, each with the outcome, distance, zone, fee and minimums from the brief and the phone stored as `+13525550100`. Nothing was stored for the refused, offline or failed submissions.
+
+### Other checks
+
+| Check | Result |
+|---|---|
+| Server logs after the failure runs | One line each: a reason and an error code. No name or phone number |
+| Client bundle | No API key, no project URL, no Supabase client, no phone library |
+| `sb_secret_` text in the server build | Present twice: supabase-js's own prefix check. No key value |
+
+### Regression checks
+
+| Command | Result |
+|---|---|
+| `npm ci` | Passed: lockfile unchanged |
+| `npm test` | Passed: 12 files, 540 tests |
+| `npm run test:database` | Passed: 4 files, 154 tests (PGlite) |
+| `npm run lint` | Passed, no findings |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed; the page is still prerendered as static |
+| `git diff --check` | No whitespace errors |
+| `npm ls` | Clean |
+
+### Not verified
+
+- No-JavaScript submission. The form's fields are controlled by React, so without JavaScript a rejected request would lose the typed values.
+- Real phones, Safari, Firefox and screen readers (still Q4).
+- Behaviour under load. There is no rate limiting or duplicate detection across page loads.
+- Deployment. The app has only been run locally.
+
 ## History of failures
 
 - Stage 3: the first `npm install` failed with a network reset and passed on re-run.
@@ -307,6 +379,9 @@ Expected values were literals from the brief. The two temporary Auth users were 
 - Stage 9: both API keys were pasted into the assistant conversation by mistake. They were not written to any file by the assistant; rotation of the secret key was recommended.
 - Stage 9: the keys were first typed into `.env.local` by hand, which put the secret key in the app's file. It was removed and stored in `.env.admin.local` instead.
 - Stage 9: `supabase db push` could not run locally because the network blocks PostgreSQL ports. Moved to GitHub Actions.
+- Stage 10: the first browser run found that a fast double click sent the request twice and stored two rows. Fixed with a submit guard; the re-run stored one.
+- Stage 10: one new unit test failed because its pattern matched a CSS class name instead of the `disabled` attribute. The test was corrected.
+- Stage 10: a class-name typo in `text-field.tsx` (a missing space, present since Stage 6) merged two classes, so the normal field border colour and placeholder colour were not applied. Fixed.
 - Stage 9: three workflow runs failed before the first success: one because the repository secrets were not yet set, two because the Supabase access token lacked the `project_admin_read` permission needed to link. Fixed by connecting with a database URL, which needs no access token.
 
 ## Known issues
@@ -314,3 +389,5 @@ Expected values were literals from the brief. The two temporary Auth users were 
 - npm reports `eslint@9.39.5` as no longer supported. See decision E2 in the decision log.
 - `main` and `feat/hay-delivery-request` are on GitHub. No pull request has been prepared by the assistant yet.
 - The GitHub repository secret `SUPABASE_ACCESS_TOKEN` is no longer used and can be deleted.
+- Synthetic rows from the Stage 10 browser checks (names starting `APP TEST`) stay in the hosted table until deleted in the SQL Editor.
+- The same request can be sent again after "Start another request" or a reload; nothing detects duplicates.

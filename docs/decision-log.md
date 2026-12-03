@@ -220,3 +220,21 @@ Recorded for a later stage. Stage 6 was not reopened.
 - The sanitized transcript must have both pasted key values redacted.
 - `config.jsonc` describes a local stack only and has not been pushed to the hosted project; hosted Auth settings were set in the dashboard.
 - The Data API's list of exposed schemas was not confirmed from the dashboard.
+
+## Stage 10: request submission
+
+| # | Decision | Reason |
+|---|---|---|
+| T1 | The Server Action is thin. Validation, the rules and the result live in `lib/delivery-requests/submit.ts`, which receives the save function as a parameter. | The logic is tested without Next.js, a network or credentials, and the tests can make the save fail on purpose. |
+| T2 | All submitted fields are passed to the validator, except the `$ACTION_` entries React adds. | A forged extra field such as `outcome` is refused as a whole request, not silently ignored. |
+| T3 | The insert names exactly five columns and never reads the row back. | Decision P9. The receipt is built from the server's own evaluation of the same input, not from the stored row. |
+| T4 | The receipt comes from `evaluateDelivery()` on the server; the stored values come from the SQL trigger. | The public cannot read rows. The two implementations are compared over 396 inputs by `npm run test:database`, and the stored rows were read back by staff in the browser check. |
+| T5 | The state returned to the browser holds the ZIP code, bale type, bale count and delivery result only. | Next.js advises returning only what the page renders. No id, timestamp, name or phone number leaves the server. |
+| T6 | Every valid request is saved, whatever its outcome, and the receipt never says a delivery is confirmed. | Decision D1. |
+| T7 | Two different failure messages. "Nothing was saved" is used only when the server knows the insert failed. When the browser gets no answer, the message says the request could not be confirmed. | After a dropped connection the request may or may not have been stored, so claiming either would be a guess. |
+| T8 | Save failures are logged as a reason and a database error code. The request, the error message and its details are never logged. | Database error text can contain the submitted row, including the phone number. |
+| T9 | A submit guard in the form blocks a second submission while one is in flight. | The disabled state of the button takes effect one render late; the browser check showed a double click storing two rows. |
+| T10 | The form receives the Server Action as a prop from the page. | The component can be rendered in unit tests without importing server-only code. |
+| T11 | The action is wrapped in a client function to catch a lost connection. | Without it a network failure would surface as an unhandled error. The cost: the form no longer works with JavaScript switched off. That was already impractical because the fields are React-controlled. |
+| T12 | No automated tests run against the hosted project. | Rows cannot be deleted through the API by design, so every run would leave data behind. Hosted behaviour was checked with one-off, git-ignored scripts and cleaned up by hand. |
+| T13 | No rate limiting, CAPTCHA or duplicate detection was added. | Not in the brief. It is the main known gap for a public form and is listed as a risk. |

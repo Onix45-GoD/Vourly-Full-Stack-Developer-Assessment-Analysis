@@ -10,7 +10,7 @@ A small Next.js (App Router) + TypeScript app. A customer requests hay delivery 
 - `npm run lint` / `npm run typecheck` / `npm run build`
 - `npm test` - unit tests; must pass with no Supabase credentials
 - `npm run test:database` - the real migrations and SQL smoke test on PGlite (local PostgreSQL in WebAssembly); no Docker, server or credentials
-- `npm run test:integration` - checks against the hosted Supabase project in `.env.local` (none written yet)
+- `npm run test:integration` - reserved for hosted checks; no tests exist. Do not add tests that insert into the hosted table: rows cannot be deleted through the API
 
 ## Layout
 
@@ -18,6 +18,7 @@ A small Next.js (App Router) + TypeScript app. A customer requests hay delivery 
 - `components/` - form and result UI
 - `lib/delivery/` - ZIP distances, delivery rules, customer messages
 - `lib/validation/` - server-side input validation
+- `lib/delivery-requests/` - submission logic (`submit.ts`), the one insert (`store.ts`), shared types and messages
 - `lib/supabase/` - server-only Supabase client
 - `supabase/migrations/` - table, trigger, grants and RLS policies
 - `supabase/tests/` - SQL smoke test; run by `npm run test:database`, and by hand in the Supabase SQL Editor
@@ -39,4 +40,6 @@ A small Next.js (App Router) + TypeScript app. A customer requests hay delivery 
 - ZIP distances are the five hardcoded sample values. Do not use a map API or real distances.
 - Use the names in `docs/decision-log.md` (`zipCode` / `zip_code`, `deliveryFeeCents` / `delivery_fee_cents`, `additionalBales` / `additional_bales`).
 - Never tell a customer a delivery is confirmed. Every saved request still needs a staff call.
+- Client components must not import `lib/validation` or `lib/delivery-requests/submit.ts` (they pull in the phone library). Import types from `lib/delivery-requests/types.ts` only.
+- Never log a request, a name or a phone number. Save failures log a reason and an error code only.
 - Out of scope: staff dashboard, customer accounts, payments, anything not in `docs/requirements.md`.

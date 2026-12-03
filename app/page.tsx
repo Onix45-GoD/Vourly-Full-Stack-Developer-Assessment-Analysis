@@ -1,4 +1,5 @@
 import { DeliveryRequestForm } from "@/components/delivery-request-form";
+import { submitDeliveryRequestAction } from "./actions";
 import { DeliveryZoneInformation } from "@/components/delivery-zone-information";
 import { BusinessContact, SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
@@ -23,7 +24,7 @@ export default function Home() {
 
         <div className="mx-auto max-w-6xl space-y-10 px-4 py-8 sm:px-6 sm:py-10">
           <DeliveryZoneInformation />
-          <DeliveryRequestForm />
+          <DeliveryRequestForm action={submitDeliveryRequestAction} />
           <BusinessContact />
         </div>
       </main>

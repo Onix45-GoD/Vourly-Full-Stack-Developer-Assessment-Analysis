@@ -145,7 +145,7 @@ function ReadyPreview({
 }
 
 /** Renders a message, turning the store's phone number into a `tel:` link. */
-function PhoneLinkedText({ text }: { text: string }) {
+export function PhoneLinkedText({ text }: { text: string }) {
   const parts = text.split(BUSINESS.phoneDisplay);
   return (
     <>

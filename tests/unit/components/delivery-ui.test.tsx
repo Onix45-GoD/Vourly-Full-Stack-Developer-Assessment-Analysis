@@ -1,10 +1,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DeliveryPreview } from "@/components/delivery-preview";
-import { DeliveryRequestForm } from "@/components/delivery-request-form";
+import {
+  DeliveryRequestForm,
+  RequestReceived,
+  SubmissionProblem,
+} from "@/components/delivery-request-form";
 import { DeliveryZoneInformation } from "@/components/delivery-zone-information";
 import { BusinessContact, SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import type { SubmissionState } from "@/lib/delivery-requests/types";
 import { getDeliveryPreview } from "@/lib/delivery/preview";
 
 // These tests render components to an HTML string on the server renderer.
@@ -12,6 +17,11 @@ import { getDeliveryPreview } from "@/lib/delivery/preview";
 // that was checked in a real browser and is described in docs/progress.md.
 
 const TEL_LINK = 'href="tel:+13525281255"';
+
+/** Stands in for the Server Action. Static rendering never calls it. */
+const neverCalled = async (): Promise<SubmissionState> => {
+  throw new Error("the action must not run while rendering");
+};
 
 function previewHtml(zipCode: string, baleType: string, baleCount: string): string {
   return renderToStaticMarkup(
@@ -116,7 +126,7 @@ describe("DeliveryPreview", () => {
 });
 
 describe("DeliveryRequestForm, as first rendered", () => {
-  const html = renderToStaticMarkup(<DeliveryRequestForm />);
+  const html = renderToStaticMarkup(<DeliveryRequestForm action={neverCalled} />);
   const inputNames = [...html.matchAll(/<input[^>]*\sname="([^"]+)"/g)].map((match) => match[1]);
 
   it("has exactly the five customer fields and no others", () => {
@@ -172,18 +182,27 @@ describe("DeliveryRequestForm, as first rendered", () => {
     }
   });
 
-  it("keeps the submit button disabled and explains why", () => {
-    const button = html.match(/<button[^>]*type="submit"[^>]*>/)?.[0] ?? "";
-    expect(button).toContain("disabled");
+  it("has one enabled submit button", () => {
+    const buttons = html.match(/<button[^>]*type="submit"[^>]*>/g) ?? [];
+    expect(buttons).toHaveLength(1);
+    // The attribute, not the "disabled:" prefix inside the class names.
+    expect(buttons[0]).not.toMatch(/\sdisabled(=""|\s|>)/);
+    expect(textOf(html)).toContain("Send delivery request");
+  });
+
+  it("no longer shows the temporary notice from before the database existed", () => {
+    expect(textOf(html)).not.toContain("Request submission will be enabled after database integration.");
+  });
+
+  it("says next to the button that sending does not confirm a delivery", () => {
     expect(textOf(html)).toContain(
-      "Request submission will be enabled after database integration.",
+      "Sending a request does not confirm a delivery. We will call you to confirm your request before dispatch.",
     );
   });
 
-  it("has no action, so nothing can be sent anywhere yet", () => {
-    const form = html.match(/<form[^>]*>/)?.[0] ?? "";
-    expect(form).not.toMatch(/\saction=/);
-    expect(textOf(html)).not.toMatch(/thank you|request received|submitted/i);
+  it("shows no outcome before anything has been sent", () => {
+    expect(html).not.toContain('role="alert"');
+    expect(textOf(html)).not.toMatch(/we received your request|was not sent|could not send/i);
   });
 
   it("starts with the preview waiting for input", () => {
@@ -226,7 +245,7 @@ describe("static sections", () => {
         <>
           <SiteHeader />
           <DeliveryZoneInformation />
-          <DeliveryRequestForm />
+          <DeliveryRequestForm action={neverCalled} />
           <BusinessContact />
           <SiteFooter />
         </>,
@@ -253,5 +272,120 @@ describe("static sections", () => {
       expect(text).toContain("21091 NE US Hwy 27");
       expect(text).toContain("Williston, FL 32696");
     }
+  });
+});
+
+describe("RequestReceived", () => {
+  type Saved = Extract<SubmissionState, { status: "saved" }>;
+
+  // The state objects below are written out by hand, with values from the brief.
+  const SAVED: Record<string, Saved> = {
+    eligible: {
+      status: "saved",
+      input: { zipCode: "32696", baleType: "3-string", baleCount: 10 },
+      result: { outcome: "eligible", distanceMiles: 3.0, zone: "zone_1", deliveryFeeCents: 4000, minimumBales: 10, additionalBales: 0 },
+      message: "Zone 1 delivery fee: $40.",
+    },
+    belowMinimum: {
+      status: "saved",
+      input: { zipCode: "34470", baleType: "2-string", baleCount: 39 },
+      result: { outcome: "below_minimum", distanceMiles: 40.0, zone: "zone_2", deliveryFeeCents: 5500, minimumBales: 40, additionalBales: 1 },
+      message: "Zone 2 delivery ($55) needs at least 40 two-string bales. Add 1 more bale to qualify.",
+    },
+    customQuote: {
+      status: "saved",
+      input: { zipCode: "32601", baleType: "3-string", baleCount: 1 },
+      result: { outcome: "custom_quote", distanceMiles: 40.1, zone: "custom", deliveryFeeCents: null, minimumBales: null, additionalBales: null },
+      message: "Call for a custom quote: (352) 528-1255",
+    },
+    unsupportedZip: {
+      status: "saved",
+      input: { zipCode: "00501", baleType: "3-string", baleCount: 10 },
+      result: { outcome: "unsupported_zip", distanceMiles: null, zone: null, deliveryFeeCents: null, minimumBales: null, additionalBales: null },
+      message: "We don't have a delivery distance for ZIP 00501. Call for a quote: (352) 528-1255",
+    },
+  };
+  const render = (submission: Saved) =>
+    renderToStaticMarkup(<RequestReceived submission={submission} onStartOver={() => {}} />);
+
+  it("says the request was received and shows the delivery fee", () => {
+    const text = textOf(render(SAVED.eligible));
+    expect(text).toContain("We received your request");
+    expect(text).toContain("Zone 1 delivery fee: $40.");
+    expect(text).toContain("Your request: 10 bales (3-string), delivery ZIP code 32696.");
+  });
+
+  it("says how many more bales are needed when the order is below the minimum", () => {
+    const text = textOf(render(SAVED.belowMinimum));
+    expect(text).toContain("Add 1 more bale to qualify.");
+    expect(text).toContain("does not qualify for delivery yet");
+  });
+
+  it("shows the exact custom quote wording with a phone link", () => {
+    const html = render(SAVED.customQuote);
+    expect(textOf(html)).toContain("Call for a custom quote: (352) 528-1255");
+    expect(html).toContain(TEL_LINK);
+    expect(textOf(html)).toContain("Your request: 1 bale (3-string), delivery ZIP code 32601.");
+  });
+
+  it("tells the customer to call for a quote when the ZIP is not listed", () => {
+    const html = render(SAVED.unsupportedZip);
+    expect(textOf(html)).toContain("We don't have a delivery distance for ZIP 00501. Call for a quote: (352) 528-1255");
+    expect(html).toContain(TEL_LINK);
+  });
+
+  it.each(Object.entries(SAVED))("never presents a saved request (%s) as a confirmed delivery", (_name, submission) => {
+    const text = textOf(render(submission));
+    expect(text).not.toMatch(/delivery (is )?confirmed|is scheduled|is booked|on its way|order placed/i);
+  });
+
+  it.each([SAVED.eligible, SAVED.customQuote, SAVED.unsupportedZip])("states that it is not a delivery confirmation", (submission) => {
+    expect(textOf(render(submission))).toContain("not a delivery confirmation");
+  });
+
+  it("does not show the synthetic distance", () => {
+    for (const submission of Object.values(SAVED)) {
+      expect(textOf(render(submission))).not.toMatch(/miles|40\.1|25\.1/);
+    }
+  });
+
+  it("is announced as a status and offers a way to start again", () => {
+    const html = render(SAVED.eligible);
+    expect(html).toContain('role="status"');
+    expect(html).toMatch(/<button[^>]*type="button"[^>]*>Start another request<\/button>/);
+  });
+});
+
+describe("SubmissionProblem", () => {
+  it("tells the customer the request was not sent when the server found it invalid", () => {
+    const html = renderToStaticMarkup(
+      <SubmissionProblem submission={{ status: "invalid", fieldErrors: { phone: "Enter your phone number." } }} />,
+    );
+    expect(html).toContain('role="alert"');
+    expect(textOf(html)).toBe("Your request was not sent. Please check the form and try again.");
+  });
+
+  it("adds the reason when the request as a whole was refused", () => {
+    const html = renderToStaticMarkup(
+      <SubmissionProblem
+        submission={{ status: "invalid", fieldErrors: {}, formError: "This request contains fields that are not accepted." }}
+      />,
+    );
+    expect(textOf(html)).toContain("This request contains fields that are not accepted.");
+  });
+
+  it("says nothing was saved and links the phone number when saving failed", () => {
+    const html = renderToStaticMarkup(
+      <SubmissionProblem
+        submission={{
+          status: "error",
+          message: "We could not send your request. Nothing was saved. Please try again, or call us at (352) 528-1255.",
+        }}
+      />,
+    );
+    expect(html).toContain('role="alert"');
+    expect(html).toContain(TEL_LINK);
+    expect(textOf(html)).toContain("Nothing was saved.");
+    expect(textOf(html)).not.toMatch(/received|thank you/i);
   });
 });
