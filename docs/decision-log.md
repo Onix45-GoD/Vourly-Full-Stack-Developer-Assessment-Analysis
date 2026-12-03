@@ -197,3 +197,26 @@ Recorded for a later stage. Stage 6 was not reopened.
 | Q2 | The bale-count field refuses invalid edits without saying why. It needs clearer feedback. |
 | Q3 | Browser interaction tests exist only as a throwaway script. They should become reproducible tests in the repository. |
 | Q4 | Testing on real devices and in Safari and Firefox is still outstanding, as is screen-reader testing. |
+
+## Stage 9: hosted Supabase project
+
+| # | Decision | Reason |
+|---|---|---|
+| H1 | Environment variables stay server-only: `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in `.env.local`, with no `NEXT_PUBLIC_` prefix. | The browser never talks to Supabase. The Stage 9 instructions briefly suggested public names; this was raised and the Stage 2 decision was confirmed. |
+| H2 | The secret key lives only in `.env.admin.local`, which Next.js does not load, and is read only by git-ignored scripts in `local-admin/`. | The app must not be able to see it, even on the server. |
+| H3 | API keys and tokens are entered at hidden prompts in local scripts, never typed into the conversation or a command line. | They must not reach the session transcript or shell history. |
+| H4 | The Supabase CLI is an exact dev dependency (`supabase@3.5.0`) and is run with `npx`. | A pinned version gives the same behaviour locally and in CI. |
+| H5 | Migrations are applied by the CLI on a GitHub Actions runner, not from the development machine. | The development network blocks PostgreSQL ports and the CLI has no HTTPS mode. The Management API can apply SQL over HTTPS, but its documentation has no caller-supplied version field and does not state its transaction behaviour, so the recorded history could have differed from the file names. |
+| H6 | The workflow applies migrations only when a tag named `db-apply/...` is pushed. Ordinary pushes run a dry run only. | Applying needs a deliberate, separate action taken after the dry run has been read and approved. |
+| H7 | The workflow connects with a session-pooler database URL built on the runner from the `SUPABASE_DB_PASSWORD` secret. No Supabase access token is used. | Linking needs a token with project admin permissions. The trade-off, accepted knowingly: the URL is passed to the CLI as a process argument on the temporary runner. It is never written to a file and is masked in the logs. |
+| H8 | CLI output is repeated as workflow annotations by `.github/scripts/run-cli.sh`. | The dry run and any failure can be read from the run summary without signing in to download raw logs. |
+| H9 | Temporary test users are created with `auth.admin.createUser()` and promoted with `auth.admin.updateUserById()`, then deleted in the same run. This replaces the plan in P11 to create the staff user in the dashboard. | Random addresses and passwords that exist for seconds leave nothing to store or leak. Sign-ups stay disabled throughout. |
+| H10 | `service_role` was left without access to `delivery_requests` when the hosted project turned out not to grant it automatically. | The decision in P10 was not to modify `service_role`. Cleanup of synthetic rows is done in the SQL Editor instead. |
+| H11 | Stage 9 is several commits instead of one. | The configuration had to be pushed before the dry run could run, and the workflow needed three small fixes that are clearer as separate commits. |
+
+### Open items after Stage 9
+
+- The secret API key that was pasted into the conversation should be rotated if that has not been done.
+- The sanitized transcript must have both pasted key values redacted.
+- `config.jsonc` describes a local stack only and has not been pushed to the hosted project; hosted Auth settings were set in the dashboard.
+- The Data API's list of exposed schemas was not confirmed from the dashboard.

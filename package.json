@@ -17,6 +17,7 @@
     "test:integration": "vitest run --config vitest.integration.config.mts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
     "libphonenumber-js": "^1.13.17",
     "next": "16.4.6",
     "react": "19.3.0",

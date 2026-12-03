@@ -2,7 +2,7 @@
 
 A small Next.js app where a customer requests hay delivery and sees their delivery fee, or why their order does not qualify yet. Requests are saved in Supabase.
 
-> Status: the delivery rules, input validation, the customer page with its live delivery estimate, and the database migrations are built and tested locally. The app is not connected to Supabase yet, so the send button is disabled, and the migrations have not been applied to a hosted project. See [docs/progress.md](docs/progress.md).
+> Status: the delivery rules, input validation, the customer page with its live delivery estimate, and the database migrations are built and tested. The migrations are applied to a hosted Supabase project and verified there. The app is not connected to Supabase yet, so the send button is disabled. See [docs/progress.md](docs/progress.md).
 
 ## Requirements
 
@@ -65,11 +65,11 @@ This starts an in-memory PostgreSQL (the `@electric-sql/pglite` package, version
 - a comparison of the SQL trigger with the TypeScript rules engine over 396 inputs;
 - 30 deliberately broken migrations, each of which the smoke test must catch.
 
-**What these tests do not show.** They run SQL as a given role with simulated JWT claims. They do not involve Supabase Auth, API keys or PostgREST, and PGlite's PostgreSQL version differs from a hosted project's. Behaviour on a hosted Supabase project has not been verified yet.
+**What these tests do not show.** They run SQL as a given role with simulated JWT claims. They do not involve Supabase Auth, API keys or PostgREST, and PGlite's PostgreSQL version differs from a hosted project's. Behaviour on the hosted project was verified separately; see "Stage 9 verification" in [docs/progress.md](docs/progress.md).
 
 ## Environment variables
 
-Not needed yet. They will be required once the app is connected to Supabase. `.env.example` lists them with placeholder values:
+Not read by the app yet. They will be required once the app is connected to Supabase. `.env.example` lists them with placeholder values:
 
 | Variable | Purpose |
 |---|---|

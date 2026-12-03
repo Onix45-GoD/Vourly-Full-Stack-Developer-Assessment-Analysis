@@ -12,9 +12,9 @@
 | 4 | Delivery rules engine and unit tests | Done, approved |
 | 5 | Customer input validation and unit tests | Done, approved |
 | 6 | Customer-facing interface and live delivery preview | Done, approved |
-| 7 | Database schema and delivery calculation trigger | Done, approved. Not yet applied to Supabase |
-| 8 | Row level security, grants and the local database test suite | Done, awaiting approval. Not yet applied to Supabase |
-| 9 | Supabase project setup and live database verification | Not started |
+| 7 | Database schema and delivery calculation trigger | Done, approved. Applied to the hosted project in Stage 9 |
+| 8 | Row level security, grants and the local database test suite | Done, approved. Applied to the hosted project in Stage 9 |
+| 9 | Supabase project setup and live database verification | Done, awaiting approval |
 | Later (Stage 10) | Server Action and request submission | Not started |
 | Later | Final documentation and pull request | Not started |
 
@@ -33,6 +33,8 @@
 | eslint-config-next | 16.4.6 |
 | vitest | 4.1.12 |
 | libphonenumber-js | 1.13.17 |
+| @supabase/supabase-js | 2.120.0 (installed in Stage 9; not used by the app until Stage 10) |
+| supabase (CLI, dev dependency) | 3.5.0 |
 
 ## Latest verification (Stage 3.1, Node 24.23.0)
 
@@ -221,12 +223,94 @@ The scenario tests were also checked by temporarily breaking the access migratio
 | `git diff --check` | No whitespace errors |
 | `npm ls` | Clean |
 
+## Stage 9 verification (hosted Supabase project)
+
+Project `vourly-hay-delivery-assessment`, reference `cryuuybloacejiiifcim`, Free plan, region `us-east-1`.
+
+### Status of each item
+
+| Item | Status |
+|---|---|
+| Public sign-ups disabled; email the only sign-in provider | VERIFIED ON HOSTED SUPABASE |
+| Data API refuses requests with no API key | VERIFIED ON HOSTED SUPABASE |
+| Both migrations applied by the Supabase CLI; remote history equals the local files | VERIFIED ON HOSTED SUPABASE |
+| Table has the 13 expected columns | VERIFIED ON HOSTED SUPABASE |
+| SQL smoke test (rules, trigger, constraints, grants, policies) | VERIFIED ON HOSTED SUPABASE |
+| Anonymous insert with the publishable key; no read, update or delete | VERIFIED ON HOSTED SUPABASE |
+| Forged columns and invalid data refused through the real API | VERIFIED ON HOSTED SUPABASE |
+| Staff read with a real signed-in session; non-staff sees zero rows | VERIFIED ON HOSTED SUPABASE |
+| `user_metadata` cannot grant staff access | VERIFIED ON HOSTED SUPABASE |
+| SQL trigger equals `evaluateDelivery()` over 396 inputs | VERIFIED IN PGLITE ONLY |
+| The 30 deliberately broken migrations are caught | VERIFIED IN PGLITE ONLY |
+| The application submitting a request | NOT VERIFIED (Stage 10) |
+| Staff role change taking effect only after a token refresh | NOT VERIFIED |
+| Behaviour under load or abuse (no rate limiting exists) | NOT VERIFIED |
+
+### How the migrations were applied
+
+The development network blocks outbound PostgreSQL connections (the pooler host times out on ports 5432 and 6543), and the CLI has no HTTPS mode. The CLI therefore runs on a GitHub Actions runner: `.github/workflows/supabase-migrations.yml`.
+
+| Step | Result |
+|---|---|
+| Remote migration history read through the Management API before any change | 0 records |
+| Dry run on the runner (commit `a9c6b82`) | "Would push" exactly the two migration files; no warnings |
+| Apply, triggered by tag `db-apply/2026-12-03-initial` after explicit approval | Both files applied; "Finished supabase db push." |
+| Migration history after | `20261202140000` and `20261202150000` present locally and remotely |
+
+### SQL smoke test on the hosted database
+
+`supabase/tests/delivery_requests_smoke_test.sql` was run unchanged in the dashboard SQL Editor. Result: "delivery_requests smoke test completed with no failed check", `leftover_test_rows = 0`.
+
+### Real API checks
+
+A local, git-ignored script ran 19 checks through the Data API and Supabase Auth, plus 3 cleanup checks. All 22 passed.
+
+| Caller | Checked | Result |
+|---|---|---|
+| Anonymous (publishable key) | Insert for every outcome and both zone boundaries | HTTP 201, no row returned |
+| Anonymous | Insert asking for the row back; select; update; delete | Each refused with `42501` |
+| Anonymous | Insert naming each of the 8 protected columns | Each refused with `42501` |
+| Anonymous | 6 kinds of invalid customer data | Each rejected with `23514` |
+| Anonymous | Sign-up | Refused, `signup_disabled` |
+| Signed-in, not staff | Select | 0 rows |
+| Signed-in, not staff | Select after writing role "staff" into `user_metadata` and refreshing the session | 0 rows |
+| Signed-in, not staff | Insert; update; delete | Insert accepted; update and delete refused |
+| Signed-in staff | Select | Exactly the 7 rows the run inserted, each with the outcome, distance, zone, fee and minimums from the brief |
+| Signed-in staff | Update; delete | Refused with `42501` |
+
+Expected values were literals from the brief. The two temporary Auth users were created with the Admin API, used once and deleted; 0 Auth users remain.
+
+### Findings
+
+- **The secret key cannot read the table.** A select with the secret key returns HTTP 403, `42501`. This project does not grant `service_role` access to new tables automatically. `service_role` was left untouched, as decided. The app does not use that key, so nothing depends on it.
+- **Synthetic rows remain until removed by hand.** Nobody can delete rows through the API. The 7 rows from the API run (names starting `API TEST`) must be deleted in the SQL Editor.
+
+### Regression checks
+
+| Command | Result |
+|---|---|
+| `npm ci` | Passed: lockfile unchanged |
+| `npm test` | Passed: 10 files, 471 tests |
+| `npm run test:database` | Passed: 4 files, 154 tests (PGlite) |
+| `npm run lint` | Passed, no findings |
+| `npm run typecheck` | Passed |
+| `npm run build` | Passed |
+| `git diff --check` | No whitespace errors |
+| `npm ls` | Clean |
+| `node local-admin/check-project.mjs` (git-ignored) | 19 passed, 0 failed |
+| `node local-admin/verify-hosted-api.mjs` (git-ignored) | 22 passed, 0 failed |
+
 ## History of failures
 
 - Stage 3: the first `npm install` failed with a network reset and passed on re-run.
 - Stage 3: the first `npm run build` failed because the scaffold downloaded fonts from Google. Fixed by using a system font stack.
+- Stage 9: both API keys were pasted into the assistant conversation by mistake. They were not written to any file by the assistant; rotation of the secret key was recommended.
+- Stage 9: the keys were first typed into `.env.local` by hand, which put the secret key in the app's file. It was removed and stored in `.env.admin.local` instead.
+- Stage 9: `supabase db push` could not run locally because the network blocks PostgreSQL ports. Moved to GitHub Actions.
+- Stage 9: three workflow runs failed before the first success: one because the repository secrets were not yet set, two because the Supabase access token lacked the `project_admin_read` permission needed to link. Fixed by connecting with a database URL, which needs no access token.
 
 ## Known issues
 
 - npm reports `eslint@9.39.5` as no longer supported. See decision E2 in the decision log.
-- Nothing has been pushed to GitHub.
+- `main` and `feat/hay-delivery-request` are on GitHub. No pull request has been prepared by the assistant yet.
+- The GitHub repository secret `SUPABASE_ACCESS_TOKEN` is no longer used and can be deleted.
